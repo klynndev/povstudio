@@ -26,9 +26,24 @@ class FrameSelectionPage extends StatefulWidget {
 }
 
 class _FrameSelectionPageState extends State<FrameSelectionPage> {
-  late Future<List<Map<String, dynamic>>> _framesFuture = PovApi.instance.frames();
+  Map<String, dynamic>? get _package => widget.booking?['package'] is Map
+      ? Map<String, dynamic>.from(widget.booking!['package'] as Map)
+      : null;
 
-  void _reload() => setState(() => _framesFuture = PovApi.instance.frames());
+  int? get _requiredPhotoCount {
+    final count = (_package?['photo_count'] as num?)?.toInt();
+    return (count != null && count > 0) ? count : null;
+  }
+
+  String get _packageName => _package?['name']?.toString() ?? 'Paket pilihan';
+
+  late Future<List<Map<String, dynamic>>> _framesFuture =
+      PovApi.instance.frames(photoCount: _requiredPhotoCount);
+
+  void _reload() => setState(
+    () => _framesFuture =
+        PovApi.instance.frames(photoCount: _requiredPhotoCount),
+  );
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -74,7 +89,16 @@ class _FrameSelectionPageState extends State<FrameSelectionPage> {
         if (frames.isEmpty) {
           return const Center(child: Text('Belum ada frame aktif di admin.'));
         }
-        return GridView.builder(
+        final requiredCount = _requiredPhotoCount;
+        final exactMatches = requiredCount == null
+            ? frames
+            : frames
+                  .where((f) => (f['photo_count'] as num?)?.toInt() == requiredCount)
+                  .toList();
+        final visibleFrames = exactMatches.isNotEmpty ? exactMatches : frames;
+        final usingFallback = requiredCount != null && exactMatches.isEmpty;
+
+        final grid = GridView.builder(
           padding: const EdgeInsets.all(16),
           gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
             maxCrossAxisExtent: 220,
@@ -82,9 +106,9 @@ class _FrameSelectionPageState extends State<FrameSelectionPage> {
             crossAxisSpacing: 12,
             mainAxisSpacing: 12,
           ),
-          itemCount: frames.length,
+          itemCount: visibleFrames.length,
           itemBuilder: (context, index) {
-            final frame = frames[index];
+            final frame = visibleFrames[index];
             final imageUrl = PovApi.instance.kioskAssetUrl(
               frame['thumbnail_path']?.toString(),
             );
@@ -119,7 +143,7 @@ class _FrameSelectionPageState extends State<FrameSelectionPage> {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(12, 2, 12, 12),
                       child: Text(
-                        '${frame['photo_count'] ?? 1} foto · ${frame['print_size'] ?? '4r'}',
+                        '${frame['photo_count'] ?? 1} strip · ${frame['print_size'] ?? '4r'}',
                         style: const TextStyle(color: Colors.black54, fontSize: 12),
                       ),
                     ),
@@ -128,6 +152,39 @@ class _FrameSelectionPageState extends State<FrameSelectionPage> {
               ),
             );
           },
+        );
+
+        if (requiredCount == null) return grid;
+
+        return Column(
+          children: [
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: usingFallback
+                    ? Colors.amber.withValues(alpha: .16)
+                    : _boothGold.withValues(alpha: .16),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: usingFallback
+                      ? Colors.amber.shade700.withValues(alpha: .35)
+                      : _boothGold.withValues(alpha: .45),
+                ),
+              ),
+              child: Text(
+                usingFallback
+                    ? '$_packageName ($requiredCount foto) · Belum ada frame khusus $requiredCount strip, menampilkan semua frame'
+                    : '$_packageName · Menampilkan frame $requiredCount strip',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Expanded(child: grid),
+          ],
         );
       },
     ),

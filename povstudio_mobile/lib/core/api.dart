@@ -89,8 +89,14 @@ class PovApi {
   Future<List<Map<String, dynamic>>> packages() async =>
       _rows((await dio.get('/packages')).data['data']);
 
-  Future<List<Map<String, dynamic>>> frames() async =>
-      _rows((await kioskDio.get('/api/kiosk/frames')).data['data']);
+  Future<List<Map<String, dynamic>>> frames({int? photoCount}) async => _rows(
+    (await kioskDio.get(
+      '/api/kiosk/frames',
+      queryParameters: photoCount != null && photoCount > 0
+          ? {'photo_count': photoCount}
+          : null,
+    )).data['data'],
+  );
 
   Future<Map<String, dynamic>> createKioskSession(int frameId) async =>
       Map<String, dynamic>.from(

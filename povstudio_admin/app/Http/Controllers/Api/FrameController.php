@@ -8,14 +8,44 @@ use Illuminate\Http\Request;
 
 class FrameController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $frames = Frame::whereIn('status', [1, '1', 'aktif', 'Aktif'])
-            ->with('slots')
-            ->get()
-            ->map(fn (Frame $frame) => $this->transform($frame));
+        $baseQuery = Frame::whereIn('status', [1, '1', 'aktif', 'Aktif'])
+            ->with('slots');
 
-        return response()->json(['data' => $frames]);
+        $requestedCount = (int) $request->query('photo_count', 0);
+        $fallbackAll = false;
+
+        if ($requestedCount > 0) {
+            $filtered = (clone $baseQuery)
+                ->where('photo_count', $requestedCount)
+                ->get();
+
+            if ($filtered->isNotEmpty()) {
+                return response()->json([
+                    'data' => $filtered->map(fn (Frame $frame) => $this->transform($frame))->values(),
+                    'meta' => [
+                        'filtered_photo_count' => $requestedCount,
+                        'fallback_all' => false,
+                    ],
+                ]);
+            }
+
+            $fallbackAll = true;
+        }
+
+        $frames = $baseQuery
+            ->get()
+            ->map(fn (Frame $frame) => $this->transform($frame))
+            ->values();
+
+        return response()->json([
+            'data' => $frames,
+            'meta' => [
+                'filtered_photo_count' => $requestedCount > 0 ? $requestedCount : null,
+                'fallback_all' => $fallbackAll,
+            ],
+        ]);
     }
 
     public function show(Frame $frame)
