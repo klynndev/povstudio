@@ -46,6 +46,11 @@ class StickerController extends Controller
             ]);
         }
 
+        $usedIds = collect($data['stickers'])->pluck('sticker_id')->unique()->values();
+        if ($usedIds->isNotEmpty()) {
+            Sticker::whereIn('id', $usedIds)->increment('penggunaan');
+        }
+
         return response()->json(['data' => $session->stickerPlacements()->get()]);
     }
 

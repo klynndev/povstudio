@@ -98,6 +98,19 @@ class PovApi {
     )).data['data'],
   );
 
+  Future<List<Map<String, dynamic>>> stickers() async =>
+      _rows((await kioskDio.get('/api/kiosk/stickers')).data['data']);
+
+  Future<void> saveKioskStickers(
+    String sessionCode,
+    List<Map<String, dynamic>> placements,
+  ) async {
+    await kioskDio.put(
+      '/api/kiosk/sessions/$sessionCode/stickers',
+      data: {'stickers': placements},
+    );
+  }
+
   Future<Map<String, dynamic>> createKioskSession(int frameId) async =>
       Map<String, dynamic>.from(
         (await kioskDio.post(

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
@@ -459,6 +460,30 @@ class _FrameCameraPageState extends State<FrameCameraPage> {
     }
   }
 
+  Future<void> _openStickerEditor() async {
+    if (_photos.isEmpty) return;
+    final downloadUrl = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(
+        builder: (_) => StickerEditorPage(
+          frame: widget.frame,
+          sessionCode: _sessionCode,
+          photos: Map<int, Uint8List>.from(_photos),
+        ),
+      ),
+    );
+    if (!mounted || downloadUrl == null || downloadUrl.isEmpty) return;
+    _countdownTimer?.cancel();
+    final oldNative = _camera;
+    final oldWeb = _webCamera;
+    setState(() {
+      _camera = null;
+      _webCamera = null;
+      _downloadUrl = downloadUrl;
+    });
+    await oldNative?.dispose();
+    await oldWeb?.dispose();
+  }
+
   Future<void> _makeResult() async {
     if (_photos.isEmpty) return;
     setState(() {
@@ -756,16 +781,22 @@ class _FrameCameraPageState extends State<FrameCameraPage> {
             if (_photos.length == _photoCount || (_timeUp && _photos.isNotEmpty)) ...[
               const SizedBox(height: 10),
               FilledButton.icon(
-                onPressed: _busy ? null : _makeResult,
-                icon: const Icon(Icons.auto_awesome),
-                label: const Text('Selesai & Buat QR'),
+                onPressed: _busy ? null : _openStickerEditor,
+                icon: const Icon(Icons.emoji_emotions_outlined),
+                label: const Text('Edit & Tambah Stiker'),
               ),
-            ] else if (_photos.isNotEmpty) ...[
               const SizedBox(height: 8),
               OutlinedButton.icon(
                 onPressed: _busy ? null : _makeResult,
                 icon: const Icon(Icons.qr_code_2),
-                label: Text('Selesai sekarang (${_photos.length}/$_photoCount foto)'),
+                label: const Text('Langsung Buat QR'),
+              ),
+            ] else if (_photos.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _openStickerEditor,
+                icon: const Icon(Icons.emoji_emotions_outlined),
+                label: Text('Edit Stiker / Selesai (${_photos.length}/$_photoCount foto)'),
               ),
             ],
           ] else ...[
@@ -834,6 +865,501 @@ class _FrameCameraPageState extends State<FrameCameraPage> {
               child: const Text('Selesai'),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _PlacedSticker {
+  _PlacedSticker({
+    required this.uid,
+    required this.stickerId,
+    required this.name,
+    required this.imageUrl,
+    required this.x,
+    required this.y,
+  });
+
+  final String uid;
+  final String stickerId;
+  final String name;
+  final String imageUrl;
+  double x;
+  double y;
+  double size = 0.18;
+  double rotation = 0;
+}
+
+class StickerEditorPage extends StatefulWidget {
+  const StickerEditorPage({
+    super.key,
+    required this.frame,
+    required this.sessionCode,
+    required this.photos,
+  });
+
+  final Map<String, dynamic> frame;
+  final String sessionCode;
+  final Map<int, Uint8List> photos;
+
+  @override
+  State<StickerEditorPage> createState() => _StickerEditorPageState();
+}
+
+class _StickerEditorPageState extends State<StickerEditorPage> {
+  late Future<List<Map<String, dynamic>>> _stickersFuture =
+      PovApi.instance.stickers();
+  final List<_PlacedSticker> _placed = [];
+  String? _selectedUid;
+  int _uidCounter = 0;
+  bool _saving = false;
+  String? _error;
+
+  _PlacedSticker? get _selected {
+    if (_selectedUid == null) return null;
+    for (final item in _placed) {
+      if (item.uid == _selectedUid) return item;
+    }
+    return null;
+  }
+
+  List<Map<String, dynamic>> get _slots {
+    final raw = widget.frame['slots'];
+    if (raw is List) {
+      return raw
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList()
+        ..sort((a, b) =>
+            ((a['slot_index'] as num?)?.toInt() ?? 0)
+                .compareTo((b['slot_index'] as num?)?.toInt() ?? 0));
+    }
+    return const [];
+  }
+
+  void _addSticker(Map<String, dynamic> sticker) {
+    final id = sticker['id']?.toString() ?? '';
+    final url = PovApi.instance.kioskAssetUrl(sticker['asset_path']?.toString());
+    if (id.isEmpty || url.isEmpty) return;
+
+    final offset = (_placed.length % 5) * 0.03;
+    final uid = 's_${_uidCounter++}';
+    setState(() {
+      _placed.add(
+        _PlacedSticker(
+          uid: uid,
+          stickerId: id,
+          name: sticker['name']?.toString() ?? 'Stiker',
+          imageUrl: url,
+          x: (0.41 + offset).clamp(0.0, 0.82),
+          y: (0.41 + offset).clamp(0.0, 0.82),
+        ),
+      );
+      _selectedUid = uid;
+      _error = null;
+    });
+  }
+
+  void _removeSticker(String uid) {
+    setState(() {
+      _placed.removeWhere((item) => item.uid == uid);
+      if (_selectedUid == uid) _selectedUid = null;
+    });
+  }
+
+  Future<void> _saveAndRender() async {
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      final payload = _placed
+          .map(
+            (s) => <String, dynamic>{
+              'sticker_id': int.parse(s.stickerId),
+              'x': double.parse(s.x.toStringAsFixed(4)),
+              'y': double.parse(s.y.toStringAsFixed(4)),
+              'size': double.parse(s.size.toStringAsFixed(4)),
+              'rotation': double.parse(s.rotation.toStringAsFixed(1)),
+            },
+          )
+          .toList();
+
+      await PovApi.instance.saveKioskStickers(widget.sessionCode, payload);
+      final result = await PovApi.instance.renderKioskSession(widget.sessionCode);
+      if (!mounted) return;
+      final url = PovApi.instance.kioskDownloadUrl(
+        result['download_url']?.toString(),
+      );
+      Navigator.of(context).pop(url);
+    } on DioException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.response?.data?['message']?.toString() ??
+            'Gagal menyimpan stiker atau merender foto.';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = 'Terjadi kesalahan: $e');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final frameUrl = PovApi.instance.kioskAssetUrl(
+      widget.frame['overlay_path']?.toString() ??
+          widget.frame['thumbnail_path']?.toString(),
+    );
+    final slots = _slots;
+    final photoKeys = widget.photos.keys.toList()..sort();
+    final selected = _selected;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Edit & Tambah Stiker'),
+        actions: [
+          if (_placed.isNotEmpty)
+            IconButton(
+              onPressed: _saving
+                  ? null
+                  : () => setState(() {
+                      _placed.clear();
+                      _selectedUid = null;
+                    }),
+              tooltip: 'Hapus semua stiker',
+              icon: const Icon(Icons.delete_sweep_outlined),
+            ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              children: [
+                const Text(
+                  'Ketuk stiker di bawah untuk menambahkan. Geser di atas foto untuk mengatur posisi.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12, color: Colors.black54),
+                ),
+                const SizedBox(height: 10),
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 320),
+                    child: AspectRatio(
+                      aspectRatio: 2 / 3,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final w = constraints.maxWidth;
+                          final h = constraints.maxHeight;
+
+                          return GestureDetector(
+                            onTap: () => setState(() => _selectedUid = null),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(12),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0x22000000),
+                                    blurRadius: 14,
+                                    offset: Offset(0, 6),
+                                  ),
+                                ],
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: Stack(
+                                children: [
+                                  if (frameUrl.isNotEmpty)
+                                    Positioned.fill(
+                                      child: Image.network(
+                                        frameUrl,
+                                        fit: BoxFit.fill,
+                                        errorBuilder: (_, __, ___) =>
+                                            const SizedBox.shrink(),
+                                      ),
+                                    ),
+                                  for (var i = 0; i < slots.length; i++)
+                                    if (i < photoKeys.length)
+                                      Positioned(
+                                        left: ((slots[i]['x'] as num?)?.toDouble() ?? 0) * w,
+                                        top: ((slots[i]['y'] as num?)?.toDouble() ?? 0) * h,
+                                        width: ((slots[i]['width'] as num?)?.toDouble() ?? 0) * w,
+                                        height: ((slots[i]['height'] as num?)?.toDouble() ?? 0) * h,
+                                        child: Image.memory(
+                                          widget.photos[photoKeys[i]]!,
+                                          fit: BoxFit.cover,
+                                        ),
+                                      ),
+                                  for (final item in _placed)
+                                    Positioned(
+                                      left: item.x * w,
+                                      top: item.y * h,
+                                      width: item.size * w,
+                                      height: item.size * w,
+                                      child: GestureDetector(
+                                        onTap: () => setState(() => _selectedUid = item.uid),
+                                        onPanStart: (_) =>
+                                            setState(() => _selectedUid = item.uid),
+                                        onPanUpdate: (details) {
+                                          final maxX = math.max(0.0, 1.0 - item.size);
+                                          final maxY = math.max(0.0, 1.0 - (item.size * w / h));
+                                          setState(() {
+                                            item.x = (item.x + details.delta.dx / w)
+                                                .clamp(0.0, maxX);
+                                            item.y = (item.y + details.delta.dy / h)
+                                                .clamp(0.0, maxY);
+                                          });
+                                        },
+                                        child: Stack(
+                                          clipBehavior: Clip.none,
+                                          children: [
+                                            Positioned.fill(
+                                              child: Transform.rotate(
+                                                angle: item.rotation * math.pi / 180,
+                                                child: Container(
+                                                  decoration: item.uid == _selectedUid
+                                                      ? BoxDecoration(
+                                                          border: Border.all(
+                                                            color: _boothGold,
+                                                            width: 1.8,
+                                                          ),
+                                                          borderRadius: BorderRadius.circular(8),
+                                                        )
+                                                      : null,
+                                                  child: Image.network(
+                                                    item.imageUrl,
+                                                    fit: BoxFit.contain,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                            if (item.uid == _selectedUid)
+                                              Positioned(
+                                                top: -10,
+                                                right: -10,
+                                                child: GestureDetector(
+                                                  onTap: () => _removeSticker(item.uid),
+                                                  child: Container(
+                                                    width: 22,
+                                                    height: 22,
+                                                    decoration: const BoxDecoration(
+                                                      color: Colors.redAccent,
+                                                      shape: BoxShape.circle,
+                                                    ),
+                                                    child: const Icon(
+                                                      Icons.close,
+                                                      size: 14,
+                                                      color: Colors.white,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+                if (selected != null) ...[
+                  const SizedBox(height: 12),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              const SizedBox(
+                                width: 54,
+                                child: Text(
+                                  'Ukuran',
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                              Expanded(
+                                child: Slider(
+                                  value: selected.size.clamp(0.08, 0.38),
+                                  min: 0.08,
+                                  max: 0.38,
+                                  activeColor: _boothGold,
+                                  onChanged: (v) => setState(() => selected.size = v),
+                                ),
+                              ),
+                              IconButton(
+                                onPressed: () => _removeSticker(selected.uid),
+                                tooltip: 'Hapus stiker',
+                                icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                              ),
+                            ],
+                          ),
+                          Row(
+                            children: [
+                              const SizedBox(
+                                width: 54,
+                                child: Text(
+                                  'Putar',
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                              Expanded(
+                                child: Slider(
+                                  value: selected.rotation.clamp(-45, 45),
+                                  min: -45,
+                                  max: 45,
+                                  activeColor: _boothGold,
+                                  onChanged: (v) => setState(() => selected.rotation = v),
+                                ),
+                              ),
+                              SizedBox(
+                                width: 48,
+                                child: Text(
+                                  '${selected.rotation.round()}°',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                const Text(
+                  'Pilih Stiker',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 98,
+                  child: FutureBuilder<List<Map<String, dynamic>>>(
+                    future: _stickersFuture,
+                    builder: (context, snapshot) {
+                      if (snapshot.hasError) {
+                        return Center(
+                          child: TextButton.icon(
+                            onPressed: () => setState(
+                              () => _stickersFuture = PovApi.instance.stickers(),
+                            ),
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('Gagal memuat stiker, coba lagi'),
+                          ),
+                        );
+                      }
+                      if (!snapshot.hasData) {
+                        return const Center(
+                          child: CircularProgressIndicator(color: _boothGold),
+                        );
+                      }
+                      final stickers = snapshot.data!;
+                      if (stickers.isEmpty) {
+                        return const Center(
+                          child: Text(
+                            'Belum ada stiker aktif di admin.',
+                            style: TextStyle(color: Colors.black54, fontSize: 12),
+                          ),
+                        );
+                      }
+                      return ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: stickers.length,
+                        separatorBuilder: (_, __) => const SizedBox(width: 10),
+                        itemBuilder: (_, index) {
+                          final sticker = stickers[index];
+                          final imgUrl = PovApi.instance.kioskAssetUrl(
+                            sticker['asset_path']?.toString(),
+                          );
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: _saving ? null : () => _addSticker(sticker),
+                            child: Container(
+                              width: 78,
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: const Color(0xFFE7DFD5)),
+                              ),
+                              child: Column(
+                                children: [
+                                  Expanded(
+                                    child: imgUrl.isEmpty
+                                        ? const Icon(Icons.emoji_emotions_outlined)
+                                        : Image.network(
+                                            imgUrl,
+                                            fit: BoxFit.contain,
+                                            errorBuilder: (_, __, ___) => const Icon(
+                                              Icons.broken_image_outlined,
+                                            ),
+                                          ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    sticker['name']?.toString() ?? 'Stiker',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ),
+                if (_error != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    _error!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: _saving ? null : _saveAndRender,
+                  icon: _saving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.auto_awesome),
+                  label: Text(
+                    _saving
+                        ? 'Menyimpan & Merender...'
+                        : _placed.isEmpty
+                            ? 'Selesai & Buat QR'
+                            : 'Simpan (${_placed.length} Stiker) & Buat QR',
+                  ),
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
