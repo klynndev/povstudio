@@ -28,6 +28,16 @@
         </div>
 
         <div>
+            <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px">Jumlah Slot / Strip *</label>
+            <select name="photo_count" required style="width:100%;padding:9px 12px;border:1px solid #e7dce9;border-radius:8px">
+                <option value="1" @selected((string) old('photo_count', $frame->photo_count ?? 1) === '1')>1 Foto (Standar 4R)</option>
+                <option value="4" @selected((string) old('photo_count', $frame->photo_count ?? 1) === '4')>4 Strip (Grid 2×2)</option>
+                <option value="6" @selected((string) old('photo_count', $frame->photo_count ?? 1) === '6')>6 Strip (Grid 2×3)</option>
+                <option value="8" @selected((string) old('photo_count', $frame->photo_count ?? 1) === '8')>8 Strip (Double 2×4)</option>
+            </select>
+        </div>
+
+        <div>
             <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px">Gambar Frame (kosongkan jika tidak diganti)</label>
             @if ($frame->gambar)
                 <img src="{{ asset('storage/' . $frame->gambar) }}" alt="{{ $frame->nama }}" style="max-height:160px;display:block;margin-bottom:8px;border-radius:8px;border:1px solid #eee">

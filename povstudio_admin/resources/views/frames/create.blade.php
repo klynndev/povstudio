@@ -1205,6 +1205,26 @@ textarea.form-control {
 
 
                 {{-- =================================================
+                     JUMLAH SLOT / STRIP
+                ================================================== --}}
+
+                <div class="form-group">
+
+                    <label class="form-label">
+                        Jumlah Slot / Strip
+                    </label>
+
+                    <select name="photo_count" class="form-control">
+                        <option value="1" @selected((string) old('photo_count', '1') === '1')>1 Foto (Standar 4R)</option>
+                        <option value="4" @selected((string) old('photo_count') === '4')>4 Strip (Grid 2×2)</option>
+                        <option value="6" @selected((string) old('photo_count') === '6')>6 Strip (Grid 2×3)</option>
+                        <option value="8" @selected((string) old('photo_count') === '8')>8 Strip (Double 2×4)</option>
+                    </select>
+
+                </div>
+
+
+                {{-- =================================================
                      DESKRIPSI
                 ================================================== --}}
 
