@@ -24,12 +24,32 @@ class StickerController extends Controller
         $popularSticker = Sticker::orderByDesc('penggunaan')
             ->first();
 
+        $defaultCategories = [
+            'Umum',
+            'Emoji',
+            'Teks',
+            'Karakter',
+            'Dekorasi',
+            'Event',
+            'Seasonal',
+        ];
+
+        $categories = collect($defaultCategories)
+            ->merge(
+                $stickers->pluck('kategori')
+                    ->filter(fn ($value) => is_string($value) && trim($value) !== '')
+                    ->map(fn ($value) => trim($value))
+            )
+            ->unique(fn ($value) => strtolower($value))
+            ->values();
+
         return view('stickers.index', compact(
             'stickers',
             'totalStickers',
             'activeStickers',
             'totalCategories',
-            'popularSticker'
+            'popularSticker',
+            'categories'
         ));
     }
 
@@ -74,5 +94,30 @@ class StickerController extends Controller
         return redirect()
             ->route('stickers.index')
             ->with('success', 'Stiker berhasil ditambahkan.');
+    }
+
+    public function toggle(Sticker $sticker)
+    {
+        $isActive = in_array((string) $sticker->status, ['1', 'Aktif'], true);
+        $sticker->update([
+            'status' => $isActive ? 0 : 1,
+        ]);
+
+        return redirect()
+            ->route('stickers.index')
+            ->with('success', 'Status stiker berhasil diperbarui.');
+    }
+
+    public function destroy(Sticker $sticker)
+    {
+        if ($sticker->gambar && Storage::disk('public')->exists($sticker->gambar)) {
+            Storage::disk('public')->delete($sticker->gambar);
+        }
+
+        $sticker->delete();
+
+        return redirect()
+            ->route('stickers.index')
+            ->with('success', 'Stiker berhasil dihapus.');
     }
 }

@@ -67,5 +67,11 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::post('/stickers', [StickerController::class, 'store'])
         ->name('stickers.store');
 
+    Route::patch('/stickers/{sticker}/toggle', [StickerController::class, 'toggle'])
+        ->name('stickers.toggle');
+
+    Route::delete('/stickers/{sticker}', [StickerController::class, 'destroy'])
+        ->name('stickers.destroy');
+
     Route::resource('users', UserController::class)->except(['show']);
 });
