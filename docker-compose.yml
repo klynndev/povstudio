@@ -1,0 +1,82 @@
+version: '3.8'
+
+services:
+  # Laravel Admin
+  admin:
+    build:
+      context: ./povstudio_admin
+      dockerfile: Dockerfile
+    container_name: povstudio_admin
+    working_dir: /var/www
+    ports:
+      - "8000:80"
+    volumes:
+      - ./povstudio_admin:/var/www
+    environment:
+      - DB_CONNECTION=mysql
+      - DB_HOST=db
+      - DB_PORT=3306
+      - DB_DATABASE=povstudio_admin
+      - DB_USERNAME=povstudio_admin_user
+      - DB_PASSWORD=${ADMIN_DB_PASSWORD}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    depends_on:
+      - db
+      - redis
+
+  # Flutter Mobile (build only)
+  mobile:
+    build:
+      context: ./povstudio_mobile
+      dockerfile: Dockerfile
+    container_name: povstudio_mobile_build
+    volumes:
+      - ./povstudio_mobile:/app
+    environment:
+      - FLUTTER_CHANNEL=stable
+
+  # Database
+  db:
+    image: mysql:8.0
+    container_name: povstudio_mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: povstudio_admin
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+      MYSQL_PASSWORD: ${ADMIN_DB_PASSWORD}
+      MYSQL_USER: povstudio_admin_user
+      CHARSET: utf8mb4
+      COLLATE: utf8mb4_unicode_ci
+    ports:
+      - "3306:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+
+  # Redis
+  redis:
+    image: redis:7-alpine
+    container_name: povstudio_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+
+  # Nginx (optional - serves both apps)
+  nginx:
+    image: nginx:alpine
+    container_name: povstudio_nginx
+    ports:
+      - "80:80"
+    volumes:
+      - ./povstudio_admin/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./povstudio_mobile/build/app/outputs/flutter-apk:/usr/share/nginx/html:ro
+    depends_on:
+      - admin
+      - mobile
+
+# Volumes
+volumes:
+  db_data:
+  redis_data:
