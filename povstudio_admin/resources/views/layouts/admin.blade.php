@@ -287,33 +287,39 @@
             z-index: 5;
         }
 
-        .logout a {
+        .logout-btn {
+            width: 100%;
             display: flex;
             align-items: center;
             gap: 9px;
 
-            padding: 10px 12px;
+            padding: 10px 13px;
 
             border-radius: 12px;
+            border: 1px solid #f5d3e3;
 
-            background: rgba(255,255,255,.88);
+            background: #fff0f6;
 
             color: #c7195c;
 
-            text-decoration: none;
-
+            font-family: inherit;
             font-size: 12px;
-            font-weight: 600;
+            font-weight: 700;
 
-            box-shadow: 0 3px 12px rgba(190, 80, 140, .05);
+            cursor: pointer;
+            transition: .2s;
         }
 
-        .logout a:hover {
-            background: #fff0f6;
+        .logout-btn:hover {
+            background: linear-gradient(90deg, #c9155b, #dc3474);
+            border-color: transparent;
+            color: #ffffff;
+            box-shadow: 0 5px 14px rgba(205, 30, 99, .2);
         }
 
         .logout-icon {
-            font-size: 17px;
+            font-size: 16px;
+            line-height: 1;
         }
 
 
@@ -402,27 +408,10 @@
             gap: 17px;
         }
 
-        .notification {
-            width: 32px;
-            height: 32px;
-
-            display: flex;
-            align-items: center;
-            justify-content: center;
-
-            border-radius: 50%;
-
-            background: #fff6fa;
-
-            color: #d52569;
-
-            font-size: 17px;
-        }
-
         .admin-profile {
             display: flex;
             align-items: center;
-            gap: 8px;
+            gap: 9px;
         }
 
         .avatar {
@@ -456,14 +445,6 @@
             font-size: 9px;
 
             color: #928699;
-        }
-
-        .profile-arrow {
-            margin-left: 5px;
-
-            color: #685870;
-
-            font-size: 11px;
         }
 
 
@@ -514,12 +495,17 @@
                 display: none;
             }
 
+            .logout-text {
+                display: none;
+            }
+
             .menu a {
                 justify-content: center;
             }
 
-            .logout a {
+            .logout-btn {
                 justify-content: center;
+                padding: 10px 8px;
             }
 
             .search {
@@ -674,25 +660,13 @@
         {{-- LOGOUT --}}
 
         <div class="logout">
-
-           <div class="mt-auto">
-
-    <form action="{{ route('logout') }}" method="POST">
-        @csrf
-
-        <button
-            type="submit"
-            class="w-full flex items-center gap-3 px-5 py-4
-                   rounded-2xl bg-pink-50 text-pink-600
-                   font-semibold hover:bg-pink-100 transition"
-        >
-            <span class="text-xl">➜</span>
-            <span>Logout</span>
-        </button>
-    </form>
-
-</div>
-
+            <form action="{{ route('logout') }}" method="POST">
+                @csrf
+                <button type="submit" class="logout-btn">
+                    <span class="logout-icon">↪</span>
+                    <span class="logout-text">Logout</span>
+                </button>
+            </form>
         </div>
 
     </aside>
@@ -731,39 +705,13 @@
             {{-- PROFILE --}}
 
             <div class="topbar-right">
-
-
-                <div class="notification">
-                    🔔
-                </div>
-
-
                 <div class="admin-profile">
-
-                    <div class="avatar">
-                        👩
-                    </div>
-
-
+                    <div class="avatar">👩</div>
                     <div class="admin-info">
-
-                        <strong>
-                            Admin PovStudio
-                        </strong>
-
-                        <small>
-                            Super Admin
-                        </small>
-
+                        <strong>{{ auth()->user()->name ?? 'Admin PovStudio' }}</strong>
+                        <small>Super Admin</small>
                     </div>
-
-
-                    <span class="profile-arrow">
-                        ▼
-                    </span>
-
                 </div>
-
             </div>
 
         </header>
