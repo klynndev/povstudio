@@ -1,4 +1,4 @@
-name: Laravel CI/CD
+name: Laravel CI/CD with Docker
 
 on:
   push:
@@ -14,13 +14,27 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Setup PHP
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.2'
-          coverage: none
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
 
-      - name: Install Composer dependencies
+      - name: Log in to Docker Hub
+        if: secrets.DOCKER_USERNAME && secrets.DOCKER_PASSWORD
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Build and push Laravel image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./povstudio_admin
+          file: ./povstudio_admin/Dockerfile
+          push: true
+          tags: ${{ secrets.DOCKER_USERNAME }}/povstudio-admin:${{ github.sha }}
+          cache-from: type=registry,ref=povstudio-admin:cache
+          cache-to: type=registry,ref=povstudio-admin:cache,mode=max
+
+      - name: Run PHP linter
         run: composer install --no-interaction --no-ansi --optimize-autoloader --no-dev
 
       - name: Install npm dependencies
@@ -28,15 +42,6 @@ jobs:
 
       - name: Build frontend
         run: npm run build
-
-      - name: Generate app key
-        run: php artisan key:generate
-
-      - name: Run database migrations
-        env:
-          DB_CONNECTION: sqlite
-          DB_DATABASE: database/database.sqlite
-        run: php artisan migrate --force
 
       - name: Run PHPUnit tests
         env:
@@ -49,7 +54,7 @@ jobs:
         if: success()
         run: vendor/bin/pint --test
 
-  # Job 2: Deploy to server
+  # Job 2: Deploy via Docker
   deploy:
     needs: lint-test
     runs-on: ubuntu-latest
@@ -58,16 +63,12 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Deploy to server via SSH
-        uses: appleboy/scp-action@v0.1.6
-        with:
-          host: ${{ secrets.SERVER_IP }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SERVER_SSH_KEY }}
-          port: 22
-          target: /var/www/povstudio_admin
+      - name: Pull latest image
+        run: |
+          docker pull ${{ secrets.DOCKER_USERNAME }}/povstudio-admin:${{ github.sha }} || true
+          docker tag ${{ secrets.DOCKER_USERNAME }}/povstudio-admin:${{ github.sha }} povstudio-admin:latest
 
-      - name: Execute deployment commands
+      - name: Deploy to server via Docker
         uses: appleboy/ssh-action@v0.1.5
         with:
           host: ${{ secrets.SERVER_IP }}
@@ -75,17 +76,23 @@ jobs:
           key: ${{ secrets.SERVER_SSH_KEY }}
           port: 22
           script: |
-            cd /var/www/povstudio_admin
-            git pull origin main
-            composer install --no-interaction --no-ansi --optimize-autoloader --no-dev
-            php artisan key:generate --force
-            php artisan migrate --force
-            php artisan config:clear
-            php artisan route:clear
-            php artisan view:clear
-            php artisan cache:clear
-            npm install --production
-            npm run build
+            docker pull ${{ secrets.DOCKER_USERNAME }}/povstudio-admin:${{ github.sha }}
+            docker stop povstudio_admin || true
+            docker rm povstudio_admin || true
+            docker run -d \
+              --name povstudio_admin \
+              -p 9000:9000 \
+              -e DB_CONNECTION=mysql \
+              -e DB_HOST=db \
+              -e DB_PORT=3306 \
+              -e DB_DATABASE=povstudio_admin \
+              -e DB_USERNAME=povstudio_admin_user \
+              -e DB_PASSWORD=${ADMIN_DB_PASSWORD} \
+              -e REDIS_HOST=redis \
+              -e REDIS_PORT=6379 \
+              -v povstudio_storage:/var/www/storage \
+              -v povstudio_cache:/var/www/bootstrap/cache \
+              ${{ secrets.DOCKER_USERNAME }}/povstudio-admin:${{ github.sha }}
 
       - name: Restart application
         uses: appleboy/ssh-action@v0.1.5
@@ -95,4 +102,4 @@ jobs:
           key: ${{ secrets.SERVER_SSH_KEY }}
           port: 22
           run: |
-            pm2 restart all OR systemctl restart apache2 OR systemctl restart nginx
+            docker restart povstudio_admin

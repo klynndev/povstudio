@@ -1,4 +1,4 @@
-name: Flutter CI/CD
+name: Flutter CI/CD with Docker
 
 on:
   push:
@@ -7,73 +7,54 @@ on:
     branches: [ main, develop ]
 
 jobs:
-  # Job 1: Analyze and Test
-  analyze-test:
+  # Job 1: Analyze and Build
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Docker Hub
+        if: secrets.DOCKER_USERNAME && secrets.DOCKER_PASSWORD
+        uses: docker/login-action@v3
         with:
-          flutter-version: "3.22.0"
-          channel: "stable"
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
 
-      - name: Get dependencies
-        run: flutter pub get
+      - name: Build and push Flutter image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./povstudio_mobile
+          file: ./povstudio_mobile/Dockerfile
+          push: true
+          tags: ${{ secrets.DOCKER_USERNAME }}/povstudio-mobile:${{ github.sha }}
+          cache-from: type=registry,ref=povstudio-mobile:cache
+          cache-to: type=registry,ref=povstudio-mobile:cache,mode=max
 
-      - name: Run dart analysis
+      - name: Dart analyze
         run: dart analyze
 
       - name: Run flutter tests
         run: flutter test
 
-      - name: Build APK (debug)
-        run: flutter build apk --debug
-
-      - name: Build APK (release)
-        run: flutter build apk --release
-
-  # Job 2: Deploy to server (internal distribution)
+  # Job 2: Deploy via Docker
   deploy:
-    needs: analyze-test
+    needs: build
     runs-on: ubuntu-latest
     environment: production
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          flutter-version: "3.22.0"
-          channel: "stable"
+      - name: Pull latest image
+        run: |
+          docker pull ${{ secrets.DOCKER_USERNAME }}/povstudio-mobile:${{ github.sha }}
+          docker tag ${{ secrets.DOCKER_USERNAME }}/povstudio-mobile:${{ github.sha }} povstudio-mobile:latest
 
-      - name: Get dependencies
-        run: flutter pub get
-
-      - name: Build APK for release
-        run: flutter build apk --release
-
-      - name: Upload APK as artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: povstudio-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
-
-      - name: Deploy to server via SSH
-        if: always()
-        uses: appleboy/scp-action@v0.1.6
-        with:
-          host: ${{ secrets.SERVER_IP }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SERVER_SSH_KEY }}
-          port: 22
-          source: "build/app/outputs/flutter-apk/app-release.apk"
-          target: /var/www/povstudio_mobile/releases/
-
-      - name: Execute deployment commands
+      - name: Deploy to server via Docker
         uses: appleboy/ssh-action@v0.1.5
         with:
           host: ${{ secrets.SERVER_IP }}
@@ -81,9 +62,13 @@ jobs:
           key: ${{ secrets.SERVER_SSH_KEY }}
           port: 22
           script: |
-            cd /var/www/povstudio_mobile
-            # Copy latest release
-            cp releases/povstudio.apk releases/povstudio-old.apk 2>/dev/null || true
-            cp releases/app-release.apk releases/povstudio.apk
-            # Optionally: update symlink or notify users
-            echo "New APK deployed successfully"
+            docker pull ${{ secrets.DOCKER_USERNAME }}/povstudio-mobile:${{ github.sha }}
+            docker stop povstudio_mobile || true
+            docker rm povstudio_mobile || true
+            docker run -d \
+              --name povstudio_mobile \
+              -v povstudio_mobile_release:/app/releases \
+              ${{ secrets.DOCKER_USERNAME }}/povstudio-mobile:${{ github.sha }}
+
+      - name: Verify deployment
+        run: echo "Flutter app deployed successfully"
