@@ -1,0 +1,72 @@
+version: '3.8'
+
+services:
+  # Laravel Application
+  app:
+    build:
+      context: ./povstudio_admin
+      dockerfile: Dockerfile
+    container_name: povstudio_admin
+    working_dir: /var/www
+    ports:
+      - "9000:9000"
+    volumes:
+      - ./povstudio_admin:/var/www
+      - ./povstudio_admin/php.ini:/usr/local/etc/php/conf.d/php.ini
+    environment:
+      - DB_CONNECTION=mysql
+      - DB_HOST=db
+      - DB_PORT=3306
+      - DB_DATABASE=povstudio
+      - DB_USERNAME=povstudio_user
+      - DB_PASSWORD=${DB_PASSWORD}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    depends_on:
+      - db
+      - redis
+
+  # Nginx Web Server
+  webserver:
+    image: nginx:alpine
+    container_name: povstudio_nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./povstudio_admin/public:/var/www/public
+      - ./povstudio_admin/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - app
+
+  # Database
+  db:
+    image: mysql:8.0
+    container_name: povstudio_mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: povstudio
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_USER: povstudio_user
+      CHARSET: utf8mb4
+      COLLATE: utf8mb4_unicode_ci
+    ports:
+      - "3306:3306"
+    volumes:
+      - db_data:/var/lib/mysql
+
+  # Redis
+  redis:
+    image: redis:7-alpine
+    container_name: povstudio_redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+
+# Volumes
+volumes:
+  db_data:
+  redis_data:

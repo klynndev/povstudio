@@ -1,0 +1,27 @@
+version: '3.8'
+
+services:
+
+  # Flutter Build Service
+  build:
+    build:
+      context: ./povstudio_mobile
+      dockerfile: Dockerfile
+    container_name: povstudio_flutter_build
+    volumes:
+      - ./povstudio_mobile:/app
+    environment:
+      - FLUTTER_CHANNEL=stable
+
+  # Web Server (optional - for serving the built app)
+  web:
+    image: nginx:alpine
+    container_name: povstudio_web
+    ports:
+      - "8080:80"
+    volumes:
+      - ./povstudio_mobile/build/app/outputs/flutter-apk:/usr/share/nginx/html:ro
+    environment:
+      - FLUTTER_VERSION=3.22.0
+
+# Volumes (named volumes can be configured here if needed)

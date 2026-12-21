@@ -1,0 +1,20 @@
+# Docker ignore
+/.dart_tool
+/.flutter-plugins
+/.flutter-plugins-dependencies
+/.git
+/.metadata
+/analysis_options.yaml
+/.gitignore
+pubspec.lock
+
+# Build output
+/build/
+/build/app/outputs/
+
+# IDE
+/.idea
+/.vscode
+
+# Flutter temp
+/.dart_tool
